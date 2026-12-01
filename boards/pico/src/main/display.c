@@ -983,13 +983,46 @@ enum EpdDrawError update_display_reader_area(EpdiyHighlevelState *hl,
     else if (!main_before_update(hl, &result)) {
         epd_poweron();
         use_scan_for(wave, mode);
+        // 阅读整屏翻页是长扫描，和条带引擎一样需要 127 行预填；只留 32 行时，
+        // 渲染/预读与推屏并发会让行队列中途欠载，屏幕留下整条横向灰带。
+        // Full-panel reader turns are long scans and need the 127-line prefill used by the
+        // band engine; at 32 lines an underrun mid-frame leaves a horizontal gray band.
+        if (full && !s_bulk_io) epd_lcd_set_prefill_lines(127);
         epd_hl_waveform(hl, wave);
         result = full ? epd_hl_update_area_full_exact(hl, mode, 25, area)
                       : epd_hl_update_area_diff_exact(hl, mode, 25, area);
         epd_hl_waveform(hl, &E0470_WAVEFORM);
+        use_scan_for(&E0470_WAVEFORM, MODE_GL16);
         rails_keepalive();
     }
     pico_online_display_end(held);
+    return result;
+}
+
+// 阅读周期清屏必须是物理重建，而不是一次 GC16 差分：厂商 GC16 的 15→15 是保持相，
+// 已经发灰的白底刷不回来。先清屏把每个像素从当前杂质状态推到黑/白，再按目标页从白重绘。
+// Periodic reader cleanup must rebuild physically instead of one GC16 differential: the vendor
+// GC16 15→15 pair is a hold, so a grayed-out background is never restored. Clear the panel first,
+// then repaint the current target from a white baseline.
+enum EpdDrawError update_display_reader_clean(EpdiyHighlevelState* hl) {
+    LATENCY_DISPLAY_BEGIN();
+    bool held = pico_online_display_begin();
+    enum EpdDrawError result;
+    if (display_needs_full()) result = update_display_full_unlocked(hl);
+    else if (main_before_update(hl, &result)) { /* result already set by recovery */ }
+    else {
+        use_scan_for(&E0470_FULL_WAVEFORM, MODE_GC16);
+        epd_poweron();
+        epd_clear();
+        epd_hl_waveform(hl, &E0470_FULL_WAVEFORM);
+        result = epd_hl_update_screen_from_white(hl, MODE_GC16, 25);
+        epd_hl_waveform(hl, &E0470_WAVEFORM);
+        use_scan_for(&E0470_WAVEFORM, MODE_GL16);
+        s_page_refreshes = 0;
+        rails_keepalive();
+    }
+    pico_online_display_end(held);
+    LATENCY_DISPLAY_END();
     return result;
 }
 

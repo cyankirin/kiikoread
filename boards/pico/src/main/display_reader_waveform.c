@@ -126,8 +126,11 @@ static bool build_turn_phases(const EpdWaveformPhases* gl, int extra, int black,
     memset(data + drive + hold, 0, (size_t)(extra + black) * 16 * 4);
     for (int f = 0; f < gl->phases; ++f)
         if (e0470_phase_action(gl, f, 0, 0) == 2) set_action_in(data, f, 0, 0, 0);
+    // 2026-12-01：擦白只被子从非白变白的像素（from<15）。空白区原本每页被 12 相纯白推动
+    // 却没有任何反向驱动，电荷与白颗粒逐页累积，十几页后整片背景发灰；而退出阅读的 GC16
+    // 全刷里 15→15 是保持相，刷不回来。空白留在定稿状态，交给周期清屏的物理重建。
     for (int i = 0; i < extra; ++i)
-        for (int from = 0; from < 16; ++from) set_action_in(data, drive + hold + i, 15, from, 2);
+        for (int from = 0; from < 15; ++from) set_action_in(data, drive + hold + i, 15, from, 2);
     for (int i = 0; i < black; ++i)
         for (int from = 0; from < 16; ++from) set_action_in(data, drive + hold + extra + i, 0, from, 1);
     *out = (EpdWaveformPhases){gl->phases + extra + black, (const uint8_t*)data, NULL};

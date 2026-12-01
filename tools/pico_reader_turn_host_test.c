@@ -12,6 +12,7 @@
  *   components/e0470_epaper_waveform/e0470_waveform_trim.c -o build/pico-reader-turn && build/pico-reader-turn
  */
 #include <assert.h>
+#include <stdbool.h>
 #include <stdio.h>
 #include "e0470_epaper_waveform.h"
 #include "display_reader_waveform.h"
@@ -19,6 +20,9 @@
 int epd_width(void) { return 684; }
 int epd_height(void) { return 1216; }
 enum EpdRotation epd_get_rotation(void) { return (enum EpdRotation)0; }
+// rc110 板级波形源会引用低残影开关；宿主固定为开启，测的就是默认档的相序。
+// rc110 board waveform source reads the low-ghost switch; pin it on for the default profile.
+bool app_settings_low_ghost(void) { return true; }
 
 int main(void) {
     e0470_waveform_init();
@@ -52,7 +56,7 @@ int main(void) {
                 if (f < def->phases)
                     want = (to == 0 && from == 0 && e0470_phase_action(def, f, 0, 0) == 2)
                         ? 0 : e0470_phase_action(def, f, to, from);
-                else if (f < def->phases + 12) want = to == 15 ? 2 : 0;
+                else if (f < def->phases + 12) want = (to == 15 && from < 15) ? 2 : 0;
                 else want = to == 0 ? 1 : 0;
                 assert(e0470_phase_action(soft, f, to, from) == want);
             }
@@ -60,7 +64,7 @@ int main(void) {
         for (int to = 0; to < 16; ++to)
             for (int from = 0; from < 16; ++from) {
                 const int a = e0470_phase_action(gray8, f, to, from);
-                if (f >= src->phases) { assert(a == (to == 15 ? 2 : 0)); continue; }  // 追加擦白 / appended white
+                if (f >= src->phases) { assert(a == ((to == 15 && from < 15) ? 2 : 0)); continue; }  // 追加擦白 / appended white
                 const int b = e0470_phase_action(src, f, to, from);
                 assert(a == b || (to == 0 && from == 0 && b == 2 && a == 0));
             }

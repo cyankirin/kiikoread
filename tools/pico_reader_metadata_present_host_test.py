@@ -71,6 +71,12 @@ static enum EpdDrawError update_display_reader_area(void *hl,const EpdWaveform *
  model_drive(a.x,a.y,a.width,a.height,full);
  return record(90+which,mode,a);
 }
+/* 周期清屏的物理重建出口：整屏一次提交，不再走正文区域的 GC16 差分。 */
+/* Periodic cleanup now rebuilds the whole panel physically instead of a body GC16 differential. */
+static enum EpdDrawError update_display_reader_clean(void *hl){
+ assert(hl);model_drive(0,0,684,1216,true);
+ return record(91,MODE_GC16,(EpdRect){0,0,684,1216});
+}
 static void draw_reader_footer(uint8_t *fb,size_t page){
  EpdRect r=progress_rect();
  for(int x=12;x<20;++x)put(fb,x,r.y+5,(page>>(x-12))&1?0:15);
@@ -112,7 +118,7 @@ int main(void){
   s_page=41;target(41,3);s_reader_turn_pending=true;s_water_turn_pending=effects[i]==1;
   trace_count=0;assert(present(&ctx,APP_REDRAW_AREA)&&!memcmp(front,back,sizeof(front)));
   reset(effects[i],style);s_reader_cleanup=true;trace_count=0;
-  assert(present(&ctx,APP_REDRAW_AREA)&&trace_route[0]==90&&trace_wave[0]==E0470_FULL_WAVEFORM&&!memcmp(front,back,sizeof(front)));
+  assert(present(&ctx,APP_REDRAW_AREA)&&trace_route[0]==91&&!memcmp(front,back,sizeof(front)));
   reset(effects[i],style);trace_count=0;
   assert(present(&ctx,APP_REDRAW_FULL)&&trace_count==1&&trace_route[0]==FULL);
   reset(effects[i],style);s_reader_image_refresh_pending=true;trace_count=0;

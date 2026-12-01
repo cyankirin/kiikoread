@@ -197,6 +197,9 @@ void display_set_rail_hold(bool held);
 /// PICO 阅读分区独立提交，防止对齐跨过正文和信息栏的边界。/ Present Pico reader regions without aligning into neighboring chrome.
 enum EpdDrawError update_display_reader_area(EpdiyHighlevelState *hl,
     const EpdWaveform *wave, enum EpdDrawMode mode, EpdRect area, bool full);
+/// 阅读周期清屏：先物理清屏再按目标页从白重建，能刷掉 GC16 保持相刷不掉的灰底。
+/// Periodic reader cleanup: physically clear the panel, then rebuild the target from white.
+enum EpdDrawError update_display_reader_clean(EpdiyHighlevelState* hl);
 #endif
 
 /// 根页切换补白许可：0关闭、6普通、8涉及书架，PICO快刷为10，仅在一次推屏中生效并恢复。

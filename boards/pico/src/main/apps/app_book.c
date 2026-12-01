@@ -4800,12 +4800,10 @@ static bool present(app_ctx_t* ctx, app_redraw_t redraw) {
             : update_display_with(ctx->hl, &E0470_FULL_WAVEFORM, MODE_GC16);
     }
     else if (s_reader_cleanup && redraw != APP_REDRAW_FULL)
-        // 周期清理覆盖正文，页脚走独立差分；手动全刷仍覆盖整屏。
-        // Periodic cleanup covers the body and leaves the footer to its own differential update.
-        err = separate_metadata
-            ? update_display_reader_area(ctx->hl, &E0470_FULL_WAVEFORM, MODE_GC16, body_area, true)
-            : update_display_area_full_with(ctx->hl, &E0470_FULL_WAVEFORM, MODE_GC16,
-                                            (EpdRect){0, 0, UI_LOCK_WIDTH, UI_LOCK_HEIGHT});
+        // 周期清屏必须是物理重建：GC16 差分的 15→15 是保持相，发灰的白底刷不回来。
+        // Periodic cleanup rebuilds physically; a GC16 differential holds 15→15 and cannot
+        // restore an already graying background.
+        err = update_display_reader_clean(ctx->hl);
     else if (redraw == APP_REDRAW_FULL) err = update_display_full(ctx->hl);
     else if (redraw == APP_REDRAW_AREA && s_view == SHELF && s_shelf_feedback_pending) {
         // 抽出与复位只驱动发生变化的像素，避免整张封面被反复压黑。
