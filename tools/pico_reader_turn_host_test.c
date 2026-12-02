@@ -1,8 +1,10 @@
 /* SPDX-FileCopyrightText: 2026 zhubeilife
  * SPDX-License-Identifier: Apache-2.0
  *
- * 中文：检查小纸普通翻页（GL16 37+12+4 相）与快速灰阶翻页（GRAY8 GL16 30+4 擦白相）的构造。
- * English: Check Pico ordinary turns (GL16 37+12+4) and fast-gray turns (GRAY8 GL16 30+4 white).
+ * 中文：检查小纸普通翻页（GL16 37+12+4 相）与快速灰阶翻页（GRAY8 GL16 30+4 相）的构造。
+ * 追加段是等量“先压黑、后擦白”成对相，覆盖包括空白 from==15 在内的所有白色目标。
+ * English: Check Pico ordinary turns (GL16 37+12+4) and fast-gray turns (GRAY8 GL16 30+4).
+ * Extra phases are paired dark-then-white over every white target, including blank from==15.
  *
  * cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -DKIIKO_BOARD_METALIO47=0 \
  *   -Imain -Itools/waveform_host_stubs -Icomponents/epdiy/include -Icomponents/epdiy/src \
@@ -37,8 +39,8 @@ int main(void) {
     assert(def && soft && src && gray8);
     assert(soft->phases == def->phases + 12 + 4);
     assert(gray8->phases == src->phases + 4);
-    // 普通翻页须与上游 PR96 的构造逐相一致：驱动相 → 厂商定稿保持 → 12 相擦白 → 4 相重推黑。
-    // Ordinary turns must match upstream PR96 phase by phase: drive, vendor holds, 12 white, 4 black.
+    // 普通翻页须与上游 PR96 的构造逐相一致：驱动相 → 厂商定稿保持 → 6 相压黑 + 6 相擦白 → 4 相重推黑。
+    // Ordinary turns must match upstream PR96 phase by phase: drive, vendor holds, 6 dark + 6 white, 4 black.
     int hold = 0;
     for (;;) {
         int nonzero = 0;
@@ -56,7 +58,8 @@ int main(void) {
                 if (f < def->phases)
                     want = (to == 0 && from == 0 && e0470_phase_action(def, f, 0, 0) == 2)
                         ? 0 : e0470_phase_action(def, f, to, from);
-                else if (f < def->phases + 12) want = (to == 15 && from < 15) ? 2 : 0;
+                else if (f < def->phases + 6) want = to == 15 ? 1 : 0;
+                else if (f < def->phases + 12) want = to == 15 ? 2 : 0;
                 else want = to == 0 ? 1 : 0;
                 assert(e0470_phase_action(soft, f, to, from) == want);
             }
@@ -64,7 +67,11 @@ int main(void) {
         for (int to = 0; to < 16; ++to)
             for (int from = 0; from < 16; ++from) {
                 const int a = e0470_phase_action(gray8, f, to, from);
-                if (f >= src->phases) { assert(a == ((to == 15 && from < 15) ? 2 : 0)); continue; }  // 追加擦白 / appended white
+                if (f >= src->phases) {
+                    const int rel = f - src->phases;
+                    assert(a == (to == 15 ? (rel < 2 ? 1 : 2) : 0));  // 2 压黑 + 2 擦白 / two dark and two white
+                    continue;
+                }
                 const int b = e0470_phase_action(src, f, to, from);
                 assert(a == b || (to == 0 && from == 0 && b == 2 && a == 0));
             }

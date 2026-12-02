@@ -93,15 +93,15 @@ static void set_action_in(uint8_t (*data)[16][4], int phase, int to, int from, i
 
 // 官方阅读翻页时序：整块全像素走厂商 GL16（右对齐、擦除+饱和+灰阶尾+定稿保持）。
 // 改动：等值“黑→黑”去掉擦白相只保留压黑相；并在厂商 3 相定稿保持之后追加 12 相
-// “全屏擦白”（三轮，所有目标为白的像素，含本来也白的空白区），翻页后白底擦得更狠；
+// “先压黑、后擦白”的等量成对相，覆盖包括本来已白的空白区在内的所有目标为白的像素；
 // 擦白之后再加 4 相“重推黑”（所有目标为黑的像素），抵消整屏白推对黑字的冲淡；
 // 其余所有迁移（灰阶、变黑、变白）完全按厂商原序列。
 // Official reader turn timing: full-pixel vendor GL16. Equal black-on-black drops the erase
-// phases and keeps the darken phases; twelve extra white phases (three full erase rounds) are
-// appended after the vendor's three settle holds so every white target (including already-white
-// blanks) is erased harder after a page turn, then four extra black re-drive phases darken every
-// black target to compensate for the whole-panel white push. All other transitions stay
-// vendor-original.
+// phases and keeps the darken phases; twelve paired dark-then-white phases are appended after
+// the vendor's three settle holds so every white target (including already-white blanks) is
+// wiped to the black rail and re-driven to white after a page turn, then four extra black
+// re-drive phases darken every black target to compensate for the whole-panel white push.
+// All other transitions stay vendor-original.
 // 上面的构造抽成通用函数，供普通翻页（GL16 37 相）与快速灰阶（GRAY8 30 相）共用；普通翻页输出逐相不变。
 // The construction above, shared by ordinary (GL16 37) and fast-gray (GRAY8 30) turns; ordinary output is unchanged phase for phase.
 static bool build_turn_phases(const EpdWaveformPhases* gl, int extra, int black,
@@ -126,11 +126,21 @@ static bool build_turn_phases(const EpdWaveformPhases* gl, int extra, int black,
     memset(data + drive + hold, 0, (size_t)(extra + black) * 16 * 4);
     for (int f = 0; f < gl->phases; ++f)
         if (e0470_phase_action(gl, f, 0, 0) == 2) set_action_in(data, f, 0, 0, 0);
-    // 2026-12-01：擦白只被子从非白变白的像素（from<15）。空白区原本每页被 12 相纯白推动
-    // 却没有任何反向驱动，电荷与白颗粒逐页累积，十几页后整片背景发灰；而退出阅读的 GC16
-    // 全刷里 15→15 是保持相，刷不回来。空白留在定稿状态，交给周期清屏的物理重建。
-    for (int i = 0; i < extra; ++i)
-        for (int from = 0; from < 15; ++from) set_action_in(data, drive + hold + i, 15, from, 2);
+    // 2026-12-01：只推白、不给反向驱动的改法（from<15）实机证明无效：空白区从此彻底失去
+    // 每页白推，上一页留下的灰底再也刷不回来，正文一大片灰。
+    // 2026-12-02：改为等量“先压黑、后擦白”的成对相，并重新覆盖 from==15 的空白。
+    // 成对相净电荷为零，压黑把旧灰推到黑极，擦白再把它推回白极，等于每页对整屏做一次
+    // 轻量清残影；相数不变，翻页耗时不变。
+    // 2026-12-01: whitening only non-white sources was wrong on hardware - blank areas lost
+    // their per-page white drive and the previous ghost never returned.
+    // 2026-12-02: use paired dark-then-white phases over every source including 15. Equal pulses
+    // keep DC balance, dark wipes the stale gray to the black rail, white re-drives to the white
+    // rail, i.e. a light per-page panel clean at unchanged phase count and timing.
+    for (int i = 0; i < extra; ++i) {
+        const int action = i < extra / 2 ? 1 : 2;
+        for (int from = 0; from < 16; ++from)
+            set_action_in(data, drive + hold + i, 15, from, action);
+    }
     for (int i = 0; i < black; ++i)
         for (int from = 0; from < 16; ++from) set_action_in(data, drive + hold + extra + i, 0, from, 1);
     *out = (EpdWaveformPhases){gl->phases + extra + black, (const uint8_t*)data, NULL};

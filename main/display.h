@@ -114,6 +114,9 @@ enum EpdDrawError update_display_from_white_with(
 /// Paint the front buffer white and GC16 the panel back to white.
 enum EpdDrawError update_display_white(EpdiyHighlevelState* hl);
 enum EpdDrawError update_display_full(EpdiyHighlevelState* hl);
+/// 请求下一次整屏全刷前先物理清屏并从白重建（退出阅读回主页用）。
+/// Request a physical clear plus white-baseline rebuild before the next full update (reader exit to home).
+void display_request_white_rebuild(void);
 
 /// 面板修复：不看 framebuffer 的整屏盲刷，专治刷新中途断电留下的条纹。
 /// Panel repair: a blind full-screen drive that ignores the framebuffer, for the stripes a power

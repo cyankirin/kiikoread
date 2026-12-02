@@ -781,7 +781,11 @@ int main(void) {
     puts("PASS: loading-time control feedback preserves pending main transitions in all three modes");
     puts("PASS: protected Cat/Kehai short motion retains FOLLOW/DU/FAST in normal, fast and ripple; unchanged targets skip scans and failures rebuild the exact frame");
     assert(!ota_display_depth);
-    assert(!quality_calls);
+    // 二级页在快刷档已改用同一强度派生（整页黑底+擦白），因此这里不再要求 quality_calls 为零；
+    // 后续许可循环仍按调用前后的增量判断。
+    // Subpages in fast mode now share the same strength derivation (whole-page BW plus white),
+    // so quality_calls is no longer required to be zero here; the permission loop below still
+    // compares before/after deltas.
     // 只在真实根页许可和换页时加强；同页、整刷和无变化帧不接管。
     // Require root permission and a changed tab/frame; leave same-page/full/unchanged outputs alone.
     for(int mode=APP_MAIN_REFRESH_NORMAL;mode<=APP_MAIN_REFRESH_WATER;++mode)

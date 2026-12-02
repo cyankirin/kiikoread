@@ -543,17 +543,40 @@ static enum EpdDrawError update_display_fast_page_unlocked(EpdiyHighlevelState* 
         ESP_LOGI(TAG, "fast navigation cleanup after %d transitions", APP_UI_FAST_GC16_EVERY);
         return result;
     }
-    const bool ordinary = app_settings_main_refresh_mode() == APP_MAIN_REFRESH_NORMAL;
-    const EpdWaveform* waveform = ordinary ? display_main_normal_waveform() : &E0470_WAVEFORM;
-    use_scan_for(waveform, MODE_GL16);
+    const int refresh_mode = app_settings_main_refresh_mode();
+    const bool ordinary = refresh_mode == APP_MAIN_REFRESH_NORMAL;
+    // 仅在主页几何下改用主页黑白快刷管线；其他旋转保留原整页灰阶出口。
+    // Use the root BW fast pipeline only in main-page geometry; other rotations keep the whole-page gray presenter.
+    const bool fast = refresh_mode == APP_MAIN_REFRESH_FAST && main_nav_geometry();
+    // 2026-12-02：系统“快刷”档必须在二级菜单也生效。过去非普通档一律走 37 相 GL16 差分，
+    // 既慢（约 400ms）又不推白（15→15 是保持相），所以二级页又慢又留上一屏的灰底。
+    // 现在快刷档与主页同源：完整 20 相黑白 DU + 6 相同向擦白，整页全像素推一次，
+    // 切页速度快于 GL16，且空白区的旧灰被真正擦掉。
+    // 2026-12-02: the system "fast" mode must also apply to subpages. Non-ordinary modes used
+    // to fall back to a 37-phase GL16 differential - slow (~400ms) and unable to whiten white-on-white
+    // holds, so subpages were slow and kept the previous screen's gray. Fast mode now shares the root
+    // page pipeline: complete 20-phase BW DU plus six directional white phases, full-pixel per page.
+    const EpdWaveform* waveform = ordinary ? display_main_normal_waveform()
+        : fast ? display_main_clean_waveform_with_phases(display_main_bw_waveform(), MODE_DU, 6)
+        : &E0470_WAVEFORM;
+    const enum EpdDrawMode mode = ordinary || !fast ? MODE_GL16 : MODE_DU;
+    use_scan_for(waveform, mode);
     epd_poweron();
     epd_hl_waveform(hl, waveform);
-    // 普通子页面与四主页使用同一柔和灰阶，不另加黑白预刷或延迟补刷；其他模式保留原周期。
-    // Ordinary subpages share the roots' soft grayscale in one pass, without BW prepasses or delayed output; other modes retain their cadence.
-    const bool settle = !ordinary && APP_UI_FAST_GL16_SETTLE_EVERY > 0 &&
-                        s_page_refreshes % APP_UI_FAST_GL16_SETTLE_EVERY == 0;
-    enum EpdDrawError result = settle ? epd_hl_update_screen_full(hl, MODE_GL16, 25)
-                                      : epd_hl_update_screen(hl, MODE_GL16, 25);
+    enum EpdDrawError result;
+    if (fast) {
+        // 整页切换必须全像素，否则未变化的白底拿不到擦白相，灰会一页页攒下来。
+        // Whole-page switches must drive every pixel; otherwise unchanged whites never receive
+        // the white phases and the ghost accumulates page by page.
+        result = epd_hl_update_screen_full(hl, mode, 25);
+    } else {
+        // 普通子页面与四主页使用同一柔和灰阶，不另加黑白预刷或延迟补刷；其他模式保留原周期。
+        // Ordinary subpages share the roots' soft grayscale in one pass, without BW prepasses or delayed output; other modes retain their cadence.
+        const bool settle = !ordinary && APP_UI_FAST_GL16_SETTLE_EVERY > 0 &&
+                            s_page_refreshes % APP_UI_FAST_GL16_SETTLE_EVERY == 0;
+        result = settle ? epd_hl_update_screen_full(hl, MODE_GL16, 25)
+                        : epd_hl_update_screen(hl, MODE_GL16, 25);
+    }
     epd_hl_waveform(hl, &E0470_WAVEFORM);
     rails_keepalive();
     return result;
@@ -586,6 +609,19 @@ static enum EpdDrawError update_display_white_unlocked(EpdiyHighlevelState* hl) 
 
 static bool s_white_exit;
 
+// 阅读退出到主页时，先用一次物理清屏重建白底再画主页。
+// 原因：厂商 GC16 的 15→15 是保持相，正文区已经发灰的白底在差分整刷里刷不回来，
+// 只会在首页继续“灰蒙蒙”。清屏后 back_fb 也置白，主页目标再从白基准整屏重绘。
+// On leaving the reader, rebuild the white baseline physically before painting the home page.
+// The vendor GC16 15->15 pair is a hold, so an already-grayed background never returns in a
+// differential full update; clearing pushes every pixel to the rails and the home target is then
+// repainted from a white baseline.
+static bool s_white_rebuild;
+
+void display_request_white_rebuild(void) {
+    s_white_rebuild = true;
+}
+
 void display_hold_white_exit(bool hold) {
     s_white_exit = hold;
 }
@@ -599,6 +635,19 @@ bool display_take_white_exit(void) {
 static enum EpdDrawError update_display_full_unlocked(EpdiyHighlevelState* hl) {
     s_full_refresh_requested = false;
     display_main_transition_cancel();
+    if (s_white_rebuild) {
+        s_white_rebuild = false;
+        use_scan_for(&E0470_FULL_WAVEFORM, MODE_GC16);
+        epd_poweron();
+        epd_clear();
+        epd_hl_waveform(hl, &E0470_FULL_WAVEFORM);
+        enum EpdDrawError rebuild = epd_hl_update_screen_from_white(hl, MODE_GC16, 25);
+        epd_hl_waveform(hl, &E0470_WAVEFORM);
+        use_scan_for(&E0470_WAVEFORM, MODE_GL16);
+        s_page_refreshes = 0;
+        rails_keepalive();
+        return rebuild;
+    }
     epd_hl_waveform(hl, &E0470_WAVEFORM);
     epd_poweron();
     enum EpdDrawError result = hl_update(hl, &E0470_WAVEFORM, MODE_GC16, true, NULL, false);

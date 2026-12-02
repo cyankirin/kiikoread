@@ -153,11 +153,16 @@ int main(void) {
                 if (to == from && a != 0) ++equal_gray_refreshes;
             }
     assert(equal_gray_refreshes > 0);
-    // 构造器先放厂商 settle holds，再插 12 相擦白与 4 相重推黑；断言窗口相应后移 3 相。
-    // The builder emits the vendor settle holds first, then 12 white and 4 black phases, so the
+    // 构造器先放厂商 settle holds，再插 6 相压黑 + 6 相擦白与 4 相重推黑；断言窗口相应后移 3 相。
+    // The builder emits the vendor settle holds first, then 6 dark + 6 white and 4 black phases, so the
     // assertion window starts three phases later.
     const int insert = drive + 3;
-    for (int f = insert; f < insert + 12; ++f)
+    for (int f = insert; f < insert + 6; ++f)
+        for (int from = 0; from < 16; ++from)
+            for (int to = 0; to < 16; ++to)
+                assert(e0470_phase_action(st, f, to, from) ==
+                       (to == 15 ? 1 : 0));
+    for (int f = insert + 6; f < insert + 12; ++f)
         for (int from = 0; from < 16; ++from)
             for (int to = 0; to < 16; ++to)
                 assert(e0470_phase_action(st, f, to, from) ==

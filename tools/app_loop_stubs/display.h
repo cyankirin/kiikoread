@@ -3,6 +3,7 @@
 #include "common.h"
 
 void display_request_full_refresh(void);
+void display_request_white_rebuild(void);
 bool display_system_fast_set(bool enabled);
 enum EpdDrawError update_display_main_turn(EpdiyHighlevelState* hl,EpdRect area,int dir);
 static inline bool display_page_prepare_begin(void){return true;}
