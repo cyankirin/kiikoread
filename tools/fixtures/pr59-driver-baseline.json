@@ -249,9 +249,9 @@
       "reason": "合并上游 main（官方 rc106 的同步源）带入该文件的官方更新，上游未刷新本夹具钉定值；按合入字节登记，已核对与 origin/main 完全相同，不含本 fork 的本地修改。Upstream main (the source the official rc106 was built from) changed this file without refreshing the pin; recorded from the merged bytes, verified byte-identical to origin/main, so no fork-local edit is vouched for."
     },
     "boards/pico/src/main/display_reader_waveform.c": {
-      "sha256": "3d192605847af2578a89de1edfbf5ee9fd6200a99d4eb7c5da207539c6265345",
-      "source_commit": "5b4cd6c",
-      "reason": "合并官方 rc110/rc118 基线(5b4cd6c)带入该文件的官方更新；按合入字节重登记，已核对与上游 tag 一致。"
+      "sha256": "d0623560e3a4847f08e79d8d2e186078f42c48a7cdb79f29ba07fab4b092dd25",
+      "source_commit": "9928bb6",
+      "reason": "本 fork 在 Pico 分板增加 soft/gray8 翻页追加相波形表（rc110.04/05 引入，rc110.06 回归 rc100 后已无调用方，暂留待清理）；按合入字节登记。/ The fork adds soft/gray8 turn waveform tables on the Pico board; recorded from the merged bytes."
     },
     "boards/metalio47/src/main/display_reader_waveform.c": {
       "sha256": "907fcc07c8e93dc5c03f1ca647b34adc618ad4f883885da232fd66c40dadbd1e",
@@ -334,14 +334,14 @@
       "reason": "合并上游 main（官方 rc106 的同步源）带入该文件的官方更新，上游未刷新本夹具钉定值；按合入字节登记，已核对与 origin/main 完全相同，不含本 fork 的本地修改。Upstream main (the source the official rc106 was built from) changed this file without refreshing the pin; recorded from the merged bytes, verified byte-identical to origin/main, so no fork-local edit is vouched for."
     },
     "main/display.h": {
-      "sha256": "87fd2b6caaeff20caaf0d4b4e709948974c6749f09fc23037c3cdacf8097b5aa",
-      "source_commit": "5b4cd6c",
-      "reason": "合并官方 rc110/rc118 基线(5b4cd6c)带入该文件的官方更新；按合入字节重登记，已核对与上游 tag 一致。"
+      "sha256": "73dd76318a69c6186b55ca5d147ba851eb42dbd38b082b7993270e57bb235ccb",
+      "source_commit": "9928bb6",
+      "reason": "随 Pico 分板刷新接口增删（rc110.06 回归 rc100 时删除 display_request_white_rebuild 声明），按合入字节登记。/ The shared header follows the Pico refresh interface changes of the rc110.06 rc100 regression; recorded from the merged bytes."
     },
     "boards/pico/src/main/display.c": {
-      "sha256": "cb21ed9e2b95da8e43f53600f7a7e3a28c190ec3a653ee0c4c4edfb639b24007",
-      "source_commit": "5b4cd6c",
-      "reason": "合并官方 rc110/rc118 基线(5b4cd6c)带入该文件的官方更新；按合入字节重登记，已核对与上游 tag 一致。"
+      "sha256": "e2e03a0cd71735ba3c5c050236c768b6c002776966e9101b6d09910b182dccd9",
+      "source_commit": "9928bb6",
+      "reason": "本 fork 在 Pico 分板上重写阅读出口与系统急速刷新（rc110.02~rc110.06：退出回首页、周期清屏、速读 DU、快刷子页），0.3.3-rc110.06 已把翻页/退出/清屏回归 rc100 语义；按回归后的合入字节登记，不涉 PR59 驱动与波形字节。/ The Anki fork rewrites the Pico reader outlet and fast page presenter; recorded after the rc110.06 rc100 regression."
     },
     "components/e0470_epaper_waveform/CMakeLists.txt": {
       "sha256": "595e9561dd93e7be298d3cd8372ae0e08024512bafd636513cc842fb105e5d1a",
