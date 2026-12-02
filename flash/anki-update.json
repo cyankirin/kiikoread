@@ -1,12 +1,12 @@
 {
   "schema": 1,
-  "version": "0.3.3-rc110.04",
+  "version": "0.3.3-rc110.05",
   "project": "Read_Pico",
   "board": "RDP-G01-W",
   "layout": "pico-dual-4m-v1",
   "minimum_base_version": "0.3.3-rc72",
-  "url": "https://cyankirin.github.io/kiikoread/Pico-anki-0.3.3-rc110.04.bin",
-  "size": 3499360,
-  "sha256": "cd6ba9fc9a87e1fedbe3ed39f0ccc1c2e86e2da8376e0f107e31c051a4ff0194",
-  "notes": "沿用官方 Pico RC110 基线，只改本地阅读刷新；修复阅读十几页后整屏发灰、退出阅读后明暗反转、阅读周期清屏刷不回灰底。"
+  "url": "https://cyankirin.github.io/kiikoread/Pico-anki-0.3.3-rc110.05.bin",
+  "size": 3499632,
+  "sha256": "517a35c62911665b5e4175a4e9e91360425141247e6af3879cbefea303ae70a5",
+  "notes": "沿用官方 Pico RC110 基线与上游翻页时序，只改本地擦白与子页刷新出口；修复阅读正文一片灰、退出阅读回首页仍灰、系统快刷在二级菜单不生效。"
 }
