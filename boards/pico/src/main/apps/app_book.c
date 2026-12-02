@@ -4785,25 +4785,29 @@ static bool present(app_ctx_t* ctx, app_redraw_t redraw) {
         if (s_presented_view == SHELF || s_presented_view == BULK) ui_image_bw_rect(ctx->fb, frame);
         err = update_display_area_full_with(ctx->hl, &E0470_FULL_WAVEFORM, MODE_GC16, frame);
     } else if (image_gray_refresh && redraw == APP_REDRAW_AREA && !s_reader_cleanup && s_presented_view == (int)READING) {
-        // 图文翻页只擦白内容区；界面操作仍可提交完整目标页。/ Image turns erase content only; UI changes retain complete target-page output.
-        const EpdWaveform *wave = display_reader_soft_turn_waveform();
-        err = separate_metadata ? update_display_reader_area(ctx->hl, wave, MODE_GL16, body_area, true)
-            : update_display_area_full_with(ctx->hl, wave, MODE_GL16, (EpdRect){0,0,UI_LOCK_WIDTH,UI_LOCK_HEIGHT});
+        // 回归 rc100：插图页只驱动正文；普通档走灰度差分，其余用一次原厂 GC16，不做整屏清白。
+        // Regress to rc100: image pages drive the body only; ordinary uses a gray differential,
+        // others one vendor GC16 pass, never a whole-panel white prepass.
+        err = app_settings_reader_turn_effect() == 1
+            ? update_display_area_diff_with(ctx->hl, &E0470_WAVEFORM, MODE_GL16, body_area)
+            : update_display_area_with(ctx->hl, &E0470_FULL_WAVEFORM, MODE_GC16, body_area);
+        if (err == EPD_DRAW_SUCCESS && s_reader_footer_pending)
+            err = update_display_area_diff_with(ctx->hl, &E0470_WAVEFORM, MODE_GL16, progress_rect());
     }
     else if (image_gray_refresh && !s_reader_cleanup) {
-        // 图片页整页重绘同样只推变化像素；KEY2 等显式全刷仍走完整 GC16。
+        // 图片页整页重绘同样只推变化像素；显式全刷仍走完整 GC16。
         // Whole-page image repaints also drive changed pixels only; explicit full refreshes still run
         // the complete GC16.
-        err = redraw != APP_REDRAW_FULL
-            ? update_display_area_full_with(ctx->hl, display_reader_soft_turn_waveform(), MODE_GL16,
-                                            (EpdRect){0,0,UI_LOCK_WIDTH,UI_LOCK_HEIGHT})
+        err = app_settings_reader_turn_effect() == 1 && redraw != APP_REDRAW_FULL
+            ? update_display_mode_diff(ctx->hl, MODE_GL16)
             : update_display_with(ctx->hl, &E0470_FULL_WAVEFORM, MODE_GC16);
     }
     else if (s_reader_cleanup && redraw != APP_REDRAW_FULL)
-        // 周期清屏必须是物理重建：GC16 差分的 15→15 是保持相，发灰的白底刷不回来。
-        // Periodic cleanup rebuilds physically; a GC16 differential holds 15→15 and cannot
-        // restore an already graying background.
-        err = update_display_reader_clean(ctx->hl);
+        // 回归 rc100：周期清屏用一次完整原厂 GC16 定稿，不做物理清屏与从白重建。
+        // Regress to rc100: periodic cleanup runs one complete vendor GC16 settling pass,
+        // without a physical clear or a white-baseline rebuild.
+        err = update_display_area_full_with(ctx->hl, &E0470_FULL_WAVEFORM, MODE_GC16,
+                                            (EpdRect){0, 0, UI_LOCK_WIDTH, UI_LOCK_HEIGHT});
     else if (redraw == APP_REDRAW_FULL) err = update_display_full(ctx->hl);
     else if (redraw == APP_REDRAW_AREA && s_view == SHELF && s_shelf_feedback_pending) {
         // 抽出与复位只驱动发生变化的像素，避免整张封面被反复压黑。
@@ -4819,37 +4823,32 @@ static bool present(app_ctx_t* ctx, app_redraw_t redraw) {
         // 翻页动画与页脚刷新独立：全屏没有页脚，仍使用用户选择的水波纹。
         // The turn effect is independent of the footer: full-screen turns still use the selected water effect.
         EpdRect turn_area=s_area;
-        // 普通翻页把信息栏并进同一次扫描：正文擦白的同时信息栏白底也一起推白。
-        // The ordinary turn includes the metadata bars in the same scan, so their whites are pushed
-        // together with the body's erase instead of a second pass.
-        bool whole_panel = false;
+        // 回归 rc100：普通翻页只驱动变化像素，不做整屏擦白；页脚并入同一次差分。
+        // Regress to rc100: ordinary turns drive changed pixels only with no whole-panel erase,
+        // and the footer joins the same differential.
+        const bool fused_footer = s_reader_turn_pending && !s_water_turn_pending && s_mode == MODE_GL16;
+        if (fused_footer)
+            turn_area = ui_rect_union(turn_area,
+                s_reader_fullscreen ? reader_fullscreen_progress_area() : progress_rect());
         if (s_water_turn_pending) {
-            err = update_display_water_turn(ctx->hl, turn_area, s_water_turn_dir);
-        } else if (s_reader_turn_pending && s_mode == MODE_GL16) {
-            // 整屏一次驱动：正文与上下信息栏的白底在同一次扫描里一起擦白。
-            // Drive the whole panel in one pass: the body and both metadata bars erase together.
-            err = update_display_reader_area(ctx->hl, app_settings_reader_turn_effect() == 3
-                                                 ? display_reader_gray8_turn_waveform()
-                                                 : display_reader_soft_turn_waveform(),
-                                             s_mode, (EpdRect){0, 0, UI_LOCK_WIDTH, UI_LOCK_HEIGHT}, true);
-            whole_panel = true;
+            err = update_display_water_turn(ctx->hl, s_area, s_water_turn_dir);
+        } else if (fused_footer && app_settings_reader_turn_effect() == 3 &&
+                   s_view == READING && s_presented_view == (int)READING &&
+                   s_reader_panel == READER_PANEL_NONE && !s_toolbar && !s_clear_confirm &&
+                   book_layout_page_image_count(s_page) == 0 && !app_settings_book_background_path()[0]) {
+            // 速读黑白只进入已验证的纯文字出口（原厂 DU 一次提交）。
+            // Fast BW enters only the qualified pure-text outlet (native DU, one submit).
+            err = update_display_text_turn(ctx->hl, turn_area, E0470_TURN_RTL);
+        } else if (fused_footer) {
+            err = update_display_area_diff_with(ctx->hl, display_main_gray_waveform(), s_mode, turn_area);
         } else if (separate_metadata) {
             err = update_display_reader_area(ctx->hl,
-                s_mode == MODE_DU ? &E0470_FOLLOW_WAVEFORM : display_reader_soft_turn_waveform(),
+                s_mode == MODE_DU ? &E0470_FOLLOW_WAVEFORM : &E0470_WAVEFORM,
                 s_mode, turn_area, false);
         } else {
             err = update_display_area_diff_with(ctx->hl,
-                s_mode == MODE_DU ? &E0470_FOLLOW_WAVEFORM : display_reader_soft_turn_waveform(),
+                s_mode == MODE_DU ? &E0470_FOLLOW_WAVEFORM : &E0470_WAVEFORM,
                 s_mode, s_area);
-        }
-        // 每次翻页把上下信息栏的白底再推一次白：只驱动目标为白的像素，文字和图标保持不动。
-        // Re-whiten both metadata bars on every turn: only white targets are driven, text and icons hold.
-        if ((s_water_turn_pending || s_reader_turn_pending) && !whole_panel &&
-            app_settings_low_ghost() && err == EPD_DRAW_SUCCESS && s_view == READING) {
-            const EpdWaveform *white = display_reader_white_push_waveform();
-            err = update_display_area_full_with(ctx->hl, white, MODE_GL16, reader_status_area());
-            if (err == EPD_DRAW_SUCCESS)
-                err = update_display_area_full_with(ctx->hl, white, MODE_GL16, progress_rect());
         }
         if (s_water_turn_pending) e0470_page_turn_set_tick_us(prior_tick);
     }

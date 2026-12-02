@@ -519,11 +519,6 @@ static void switch_to(
     const int64_t probe_enter=esp_timer_get_time();
 #endif
     if (main_source && navigation_page_ready(ctx, next)) display_main_transition_arm(next, shelf_source, true);
-    // 阅读正文的空白区在翻页里被反复推白/擦除后，退出时的整屏 GC16 差分刷不回（15→15 是保持相）。
-    // 回首页前先物理清屏并从白基准重绘，否则首页中间仍是同一片灰。
-    // After repeated reader turns the blank area cannot be restored by a GC16 differential on exit
-    // (15->15 holds); clear the panel and rebuild from white before painting the home page.
-    if (reader_to_home) display_request_white_rebuild();
     app_present(ctx, next, (reader_to_home || next->enter_full) ? APP_REDRAW_FULL : APP_REDRAW_PAGE);
     display_main_transition_disarm();
 #ifdef KIIKO_LOCAL_LATENCY

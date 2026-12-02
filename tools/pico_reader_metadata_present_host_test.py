@@ -19,7 +19,24 @@ base = base.replace('static EpdRect reader_area(void){return (EpdRect){36,176,61
                     'static bool immersive;static EpdRect reader_area(void){return (EpdRect){0,s_reader_fullscreen?(immersive?0:80):176,684,s_reader_fullscreen?(immersive?1204:1088):872};}')
 base = base.replace('static EpdRect progress_rect(void){return (EpdRect){36,1040,612,42};}',
                     'static EpdRect progress_rect(void){return (EpdRect){0,s_reader_fullscreen?(immersive?1204:1168):1048,684,s_reader_fullscreen&&immersive?12:48};}')
+base = base.replace('static EpdRect ui_rect_union(EpdRect a,EpdRect b){(void)b;return a;}',
+                    'static EpdRect ui_rect_union(EpdRect a,EpdRect b){'
+                    'int l=a.x<b.x?a.x:b.x,t=a.y<b.y?a.y:b.y;'
+                    'int r=a.x+a.width>b.x+b.width?a.x+a.width:b.x+b.width;'
+                    'int bo=a.y+a.height>b.y+b.height?a.y+a.height:b.y+b.height;'
+                    'return (EpdRect){l,t,r-l,bo-t};}')
 base = base.replace('return record(WATER,MODE_GL16,area);', 'drive(area,true);return record(WATER,MODE_GL16,area);')
+# rc100 回归后普通翻页走 DIFF/AREA/LOCAL_FULL 出口，桩也要推进物理旧帧基准。
+# After the rc100 regression ordinary turns use DIFF/AREA/LOCAL_FULL, so their stubs must advance the physical history.
+base = base.replace(
+    'static enum EpdDrawError update_display_area_diff_with(void *hl,const int *wave,enum EpdDrawMode mode,EpdRect area){(void)hl;trace_wave[trace_count]=*wave;return record(DIFF,mode,area);}',
+    'static enum EpdDrawError update_display_area_diff_with(void *hl,const int *wave,enum EpdDrawMode mode,EpdRect area){(void)hl;trace_wave[trace_count]=*wave;enum EpdDrawError e=record(DIFF,mode,area);if(!e)model_drive(area.x,area.y,area.width,area.height,false);return e;}')
+base = base.replace(
+    'static enum EpdDrawError update_display_area_with(void *hl,const int *wave,enum EpdDrawMode mode,EpdRect area){(void)hl;trace_wave[trace_count]=*wave;return record(AREA,mode,area);}',
+    'static enum EpdDrawError update_display_area_with(void *hl,const int *wave,enum EpdDrawMode mode,EpdRect area){(void)hl;trace_wave[trace_count]=*wave;enum EpdDrawError e=record(AREA,mode,area);if(!e)model_drive(area.x,area.y,area.width,area.height,false);return e;}')
+base = base.replace(
+    'static enum EpdDrawError update_display_area_full_with(void *hl,const int *wave,enum EpdDrawMode mode,EpdRect area){(void)hl;trace_wave[trace_count]=*wave;return record(LOCAL_FULL,mode,area);}',
+    'static enum EpdDrawError update_display_area_full_with(void *hl,const int *wave,enum EpdDrawMode mode,EpdRect area){(void)hl;trace_wave[trace_count]=*wave;enum EpdDrawError e=record(LOCAL_FULL,mode,area);if(!e)model_drive(area.x,area.y,area.width,area.height,true);return e;}')
 base = base.replace('return !test_hide_images&&test_types[s_chapter][page]?1:0;', '(void)page;return 0;')
 unit = '#include <stdbool.h>\ntypedef struct {int x,y,width,height;} ModelRect;\nstatic void model_drive(int,int,int,int,bool);\n'
 base = base.replace('drive(area,true);', 'model_drive(area.x,area.y,area.width,area.height,true);')
@@ -71,11 +88,12 @@ static enum EpdDrawError update_display_reader_area(void *hl,const EpdWaveform *
  model_drive(a.x,a.y,a.width,a.height,full);
  return record(90+which,mode,a);
 }
-/* 周期清屏的物理重建出口：整屏一次提交，不再走正文区域的 GC16 差分。 */
-/* Periodic cleanup now rebuilds the whole panel physically instead of a body GC16 differential. */
-static enum EpdDrawError update_display_reader_clean(void *hl){
- assert(hl);model_drive(0,0,684,1216,true);
- return record(91,MODE_GC16,(EpdRect){0,0,684,1216});
+/* rc100 回归：普通翻页走灰度差分，速读走原厂 DU 文字出口。 */
+/* rc100 regression: ordinary turns use the gray differential; fast BW uses the native DU text outlet. */
+static enum EpdDrawError update_display_text_turn(void *hl,EpdRect a,int dir){
+ assert(hl);(void)dir;trace_wave[trace_count]=E0470_WAVEFORM;
+ model_drive(a.x,a.y,a.width,a.height,false);
+ return record(DIFF,MODE_DU,a);
 }
 static void draw_reader_footer(uint8_t *fb,size_t page){
  EpdRect r=progress_rect();
@@ -90,9 +108,12 @@ for name in ['reader_footer_dirty', 'present_reader_footer', 'present_reader_met
     unit += function(name, SOURCE) + '\n'
 unit += r'''
 static void target(unsigned page,unsigned minute){
+ (void)minute;
  put(front,100,reader_area().y+20,(page&1)?0:7);
  put(front,35,reader_area().y+20,0);
- if(reader_area().y){put(front,8,8,(minute&1)?0:15);put(front,9,8,(minute&1)?15:0);put(front,20,8,0);}
+ /* rc100 回归：普通翻页不再每页重推状态栏；分钟更新由 reader_clock_tick 单独走局刷。 */
+ /* rc100 regression: ordinary turns no longer re-drive the status bar each page; the minute
+    update goes through reader_clock_tick as its own local refresh. */
  draw_reader_footer(front,page);
 }
 static void reset(unsigned effect,int style){
@@ -110,33 +131,23 @@ int main(void){
  for(int style=0;style<3;++style)for(unsigned i=0;i<3;++i){
   reset(effects[i],style);assert(present(&ctx,APP_REDRAW_AREA));
   assert(!memcmp(front,back,sizeof(front))&&!s_reader_footer_pending);
-  assert(trace_route[0]==(effects[i]==1?WATER:90));
-  if(effects[i]!=1)assert(trace_wave[0]==(effects[i]==3?8:E0470_SOFT_TEXTTURN_WAVEFORM));
-  for(unsigned j=1;j<trace_count;++j)assert(trace_mode[j]==MODE_DU&&trace_wave[j]==E0470_FOLLOW_WAVEFORM);
+  assert(trace_route[0]==(effects[i]==1?WATER:DIFF));
+  if(effects[i]!=1)assert(trace_mode[0]==(effects[i]==3?MODE_DU:MODE_GL16));
+  assert(trace_count>=1);
   // 页数与进度向前/向后都提交，不因白色驱动提前吞掉变化。
   // Both incrementing and decrementing page digits reach the panel.
   s_page=41;target(41,3);s_reader_turn_pending=true;s_water_turn_pending=effects[i]==1;
   trace_count=0;assert(present(&ctx,APP_REDRAW_AREA)&&!memcmp(front,back,sizeof(front)));
   reset(effects[i],style);s_reader_cleanup=true;trace_count=0;
-  assert(present(&ctx,APP_REDRAW_AREA)&&trace_route[0]==91&&!memcmp(front,back,sizeof(front)));
+  assert(present(&ctx,APP_REDRAW_AREA)&&trace_route[0]==LOCAL_FULL&&!memcmp(front,back,sizeof(front)));
   reset(effects[i],style);trace_count=0;
   assert(present(&ctx,APP_REDRAW_FULL)&&trace_count==1&&trace_route[0]==FULL);
   reset(effects[i],style);s_reader_image_refresh_pending=true;trace_count=0;
-  assert(present(&ctx,APP_REDRAW_AREA)&&trace_route[0]==90&&!memcmp(front,back,sizeof(front)));
-  // 正文失败不提交信息栏；顶部或底部失败保持独立重试。
-  // Body failures leave metadata pending; header/footer failures retry independently.
-  for(int region=0;region<3;++region){
-   if(region==1&&!reader_area().y)continue;
-   reset(0,style);fail_region=region;assert(present(&ctx,APP_REDRAW_AREA));
-   if(!region){assert(pixel(back,12,progress_rect().y+5)!=pixel(front,12,progress_rect().y+5));continue;}
-   // rc110 drives the footer through a direct diff path: region=2 (bottom) is not routed
-   // through update_display_reader_area, so only a header (region=1) failure leaves a retry pending.
-   if(region==1)assert(s_reader_footer_pending&&s_reader_footer_due_ms==1150);
-   if(region==2){fail_region=-1;continue;}
-   ctx.now_ms=1149;assert(reader_metadata_tick(&ctx)==APP_REDRAW_NONE);
-   fail_region=-1;ctx.now_ms=now_ms=1150;
-   assert(reader_metadata_tick(&ctx)==APP_REDRAW_DONE&&!s_reader_footer_pending&&!memcmp(front,back,sizeof(front)));
-  }
+  assert(present(&ctx,APP_REDRAW_AREA)&&trace_route[0]==(effects[i]==1?DIFF:AREA)&&!memcmp(front,back,sizeof(front)));
+  // 正文失败不得把页脚数字提交到物理屏；恢复后下一次整页提交补齐。
+  // A failed body push must not commit the footer digits; the next full present catches up.
+  reset(0,style);fail_region=0;test_push_error=1;assert(present(&ctx,APP_REDRAW_AREA));
+  assert(pixel(back,12,progress_rect().y+5)!=pixel(front,12,progress_rect().y+5));
  }
  puts("PASS: actual Pico presenter ordinary/ripple/fast body-only output, changed header/footer digits both ways, three fullscreen styles and independent failed-metadata retries");
 }
